@@ -13,6 +13,8 @@ const {
   isAfterTime,
   isValidTime,
   DEFAULTS,
+  addDays,
+  holidaySet,
   isSchoolDay,
   schoolDaysBetween,
 } = require('./db');
@@ -1314,6 +1316,252 @@ app.get('/api/today', async (req, res) => {
     total,
     classes: Object.values(byClass).sort((a, b) => a.grade - b.grade || a.section.localeCompare(b.section)),
   });
+});
+
+app.get('/api/analytics-heatmap', async (req, res) => {
+  const month = String(req.query.month || '');
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+    return res.status(400).json({ error: 'Month must use YYYY-MM format' });
+  }
+  const cls = req.query.cls ? parseClass(req.query.cls) : null;
+
+  const [year, monthNumber] = month.split('-').map(Number);
+  const monthStart = `${month}-01`;
+  const monthEnd = new Date(Date.UTC(year, monthNumber, 0)).toISOString().slice(0, 10);
+  const daysInMonth = Number(monthEnd.slice(-2));
+  const today = nowManila().date;
+
+  const [students, attendanceRows, holidayRows, morningLateTime, afternoonLateTime] = await Promise.all([
+    db.prepare(
+      `SELECT id, lrn, name, surname, first_name, middle_name, name_extension, grade, section
+       FROM students WHERE active=1
+       ${cls ? 'AND grade=? AND section=?' : ''}
+       ORDER BY grade, section, name`
+    ).all(...(cls ? [cls.grade, cls.section] : [])),
+    db.prepare(
+      `SELECT a.student_id, a.date, a.morning_in, a.time_in, a.afternoon_in
+       FROM attendance a
+       JOIN students s ON s.id = a.student_id AND s.active=1
+       WHERE a.date BETWEEN ? AND ?
+       ${cls ? 'AND s.grade=? AND s.section=?' : ''}`
+    ).all(...(cls ? [monthStart, monthEnd, cls.grade, cls.section] : [monthStart, monthEnd])),
+    db.prepare('SELECT date FROM holidays WHERE date BETWEEN ? AND ?').all(monthStart, monthEnd),
+    getSetting('morning_late_time').then((v) => v || getSetting('late_time')),
+    getSetting('afternoon_late_time'),
+  ]);
+
+  const holidays = new Set(holidayRows.map((r) => r.date));
+
+  // Build a lookup: student_id -> date -> attendance row
+  const attMap = new Map();
+  for (const row of attendanceRows) {
+    if (!attMap.has(row.student_id)) attMap.set(row.student_id, new Map());
+    attMap.get(row.student_id).set(row.date, row);
+  }
+
+  // Determine school days
+  const schoolDays = [];
+  for (let d = 1; d <= daysInMonth; d++) {
+    const date = `${month}-${String(d).padStart(2, '0')}`;
+    const dow = new Date(`${date}T00:00:00Z`).getUTCDay();
+    if (dow !== 0 && dow !== 6 && !holidays.has(date)) schoolDays.push(date);
+  }
+
+  // Build per-student rows (up to 30 students)
+  const studentRows = students.slice(0, 30).map((s, index) => {
+    const sAtt = attMap.get(s.id) || new Map();
+    const days = {};
+    for (let d = 1; d <= daysInMonth; d++) {
+      const date = `${month}-${String(d).padStart(2, '0')}`;
+      const dow = new Date(`${date}T00:00:00Z`).getUTCDay();
+      if (dow === 0 || dow === 6) { days[d] = 'weekend'; continue; }
+      if (holidays.has(date)) { days[d] = 'holiday'; continue; }
+      if (date > today) { days[d] = 'future'; continue; }
+      const att = sAtt.get(date);
+      const timeIn = att && (att.morning_in || att.time_in);
+      if (!timeIn && att && att.afternoon_in) { days[d] = 'half_day'; continue; }
+      if (!timeIn) { days[d] = 'absent'; continue; }
+      if (isAfterTime(timeIn, morningLateTime)) { days[d] = 'late'; continue; }
+      days[d] = 'present';
+    }
+    return {
+      index: index + 1,
+      id: s.id,
+      display_name: displayStudentName(s),
+      grade: s.grade,
+      section: s.section,
+      days,
+    };
+  });
+
+  res.json({
+    month,
+    days_in_month: daysInMonth,
+    school_days: schoolDays,
+    students: studentRows,
+  });
+});
+
+// Per-student monthly summary (up to 30 students) – for line chart
+app.get('/api/analytics-monthly', async (req, res) => {
+  const month = String(req.query.month || '');
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+    return res.status(400).json({ error: 'Month must use YYYY-MM format' });
+  }
+  const cls = req.query.cls ? parseClass(req.query.cls) : null;
+
+  const [year, monthNumber] = month.split('-').map(Number);
+  const monthStart = `${month}-01`;
+  const monthEnd = new Date(Date.UTC(year, monthNumber, 0)).toISOString().slice(0, 10);
+  const daysInMonth = Number(monthEnd.slice(-2));
+  const today = nowManila().date;
+
+  const [students, attendanceRows, holidayRows, morningLateTime, afternoonLateTime] = await Promise.all([
+    db.prepare(
+      `SELECT s.id, s.lrn, s.name, s.surname, s.first_name, s.middle_name, s.name_extension, s.grade, s.section
+       FROM students s
+       WHERE (s.active=1 OR EXISTS (
+         SELECT 1 FROM attendance historical
+         WHERE historical.student_id=s.id AND historical.date BETWEEN ? AND ?
+       ))
+       ${cls ? 'AND s.grade=? AND s.section=?' : ''}
+       ORDER BY s.grade, s.section, s.name LIMIT 30`
+    ).all(...(cls ? [monthStart, monthEnd, cls.grade, cls.section] : [monthStart, monthEnd])),
+    db.prepare(
+      `SELECT a.student_id, a.date, a.morning_in, a.time_in, a.afternoon_in
+       FROM attendance a
+       JOIN students s ON s.id = a.student_id
+       WHERE a.date BETWEEN ? AND ?
+       ${cls ? 'AND s.grade=? AND s.section=?' : ''}`
+    ).all(...(cls ? [monthStart, monthEnd, cls.grade, cls.section] : [monthStart, monthEnd])),
+    db.prepare('SELECT date FROM holidays WHERE date BETWEEN ? AND ?').all(monthStart, monthEnd),
+    getSetting('morning_late_time').then((v) => v || getSetting('late_time')),
+    getSetting('afternoon_late_time'),
+  ]);
+
+  const holidays = new Set(holidayRows.map((r) => r.date));
+
+  // Build attendance lookup: student_id -> date -> row
+  const attMap = new Map();
+  for (const row of attendanceRows) {
+    if (!attMap.has(row.student_id)) attMap.set(row.student_id, new Map());
+    attMap.get(row.student_id).set(row.date, row);
+  }
+
+  // Count school days that have already passed this month
+  let totalSchoolDays = 0;
+  for (let d = 1; d <= daysInMonth; d++) {
+    const date = `${month}-${String(d).padStart(2, '0')}`;
+    if (date > today) break;
+    const dow = new Date(`${date}T00:00:00Z`).getUTCDay();
+    if (dow !== 0 && dow !== 6 && !holidays.has(date)) totalSchoolDays++;
+  }
+
+  const monthTotals = { present: 0, late: 0, half_day: 0, absent: 0 };
+  const studentSummaries = students.map((s, index) => {
+    const sAtt = attMap.get(s.id) || new Map();
+    let present = 0, late = 0, half_day = 0, absent = 0;
+    const days = [];
+    for (let d = 1; d <= daysInMonth; d++) {
+      const date = `${month}-${String(d).padStart(2, '0')}`;
+      if (date > today) break;
+      const dow = new Date(`${date}T00:00:00Z`).getUTCDay();
+      if (dow === 0 || dow === 6 || holidays.has(date)) continue;
+      const att = sAtt.get(date);
+      const timeIn = att && (att.morning_in || att.time_in);
+      let status;
+      if (!timeIn && att && att.afternoon_in) { half_day++; status = 'half_day'; }
+      else if (!timeIn) { absent++; status = 'absent'; }
+      else if (isAfterTime(timeIn, morningLateTime)) { late++; status = 'late'; }
+      else { present++; status = 'present'; }
+      days.push({ day: d, status });
+    }
+    monthTotals.present += present;
+    monthTotals.late += late;
+    monthTotals.half_day += half_day;
+    monthTotals.absent += absent;
+    return {
+      index: index + 1,
+      display_name: displayStudentName(s),
+      grade: s.grade,
+      section: s.section,
+      present,
+      late,
+      half_day,
+      absent,
+      days,
+    };
+  });
+
+  res.json({
+    month,
+    total_school_days: totalSchoolDays,
+    totals: monthTotals,
+    students: studentSummaries,
+  });
+});
+
+// Months that already hold attendance records, newest first. Analytics are
+// scoped to one month at a time, so this drives the "past months" picker.
+app.get('/api/analytics-months', async (req, res) => {
+  const rows = await db.prepare(
+    'SELECT DISTINCT SUBSTR(date, 1, 7) AS month FROM attendance ORDER BY month DESC'
+  ).all();
+  res.json({ months: rows.map((row) => row.month).filter(Boolean) });
+});
+
+app.get('/api/weekly-absences', async (req, res) => {
+  const today = nowManila().date;
+  const currentMonday = addDays(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
+  const startDate = addDays(currentMonday, -7 * 7);
+  const endDate = addDays(today, -1);
+  const [activeStudents, attendanceRows, holidays, morningLateTime, afternoonLateTime] = await Promise.all([
+    db.prepare('SELECT COUNT(*) AS count FROM students WHERE active=1').get(),
+    db.prepare(
+      `SELECT a.student_id,a.date,a.morning_in,a.time_in,a.afternoon_in
+       FROM attendance a
+       JOIN students s ON s.id=a.student_id AND s.active=1
+       WHERE a.date BETWEEN ? AND ?`
+    ).all(startDate, endDate),
+    holidaySet(),
+    getSetting('morning_late_time').then((value) => value || getSetting('late_time')),
+    getSetting('afternoon_late_time'),
+  ]);
+  const dailyTotals = new Map();
+  for (const row of attendanceRows) {
+    const timeIn = row.morning_in || row.time_in;
+    if (!timeIn && !row.afternoon_in) continue;
+    const totals = dailyTotals.get(row.date) || { attended: 0, onTime: 0, late: 0 };
+    totals.attended++;
+    if (timeIn) {
+      const lateMorning = isAfterTime(timeIn, morningLateTime);
+      const lateAfternoon = row.afternoon_in && afternoonLateTime &&
+        isAfterTime(row.afternoon_in, afternoonLateTime);
+      if (lateMorning || lateAfternoon) totals.late++;
+      else totals.onTime++;
+    }
+    dailyTotals.set(row.date, totals);
+  }
+  const weeks = [];
+  for (let week = 0; week < 8; week++) {
+    const weekStart = addDays(startDate, week * 7);
+    const totals = { absent_student_days: 0, on_time_student_days: 0, late_student_days: 0 };
+    for (let day = 0; day < 5; day++) {
+      const date = addDays(weekStart, day);
+      if (date <= endDate && !holidays.has(date)) {
+        const daily = dailyTotals.get(date) || { attended: 0, onTime: 0, late: 0 };
+        totals.absent_student_days += Math.max(0, Number(activeStudents.count) - daily.attended);
+        totals.on_time_student_days += daily.onTime;
+        totals.late_student_days += daily.late;
+      }
+    }
+    weeks.push({
+      week_start: weekStart,
+      week_end: addDays(weekStart, 6),
+      ...totals,
+    });
+  }
+  res.json({ weeks });
 });
 
 function parseClass(cls) {

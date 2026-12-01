@@ -30,6 +30,11 @@ const scanDateFormatter = new Intl.DateTimeFormat('en-US', {
   dateStyle: 'long',
   timeZone: 'UTC',
 });
+const weekLabelDateFormatter = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  timeZone: 'UTC',
+});
 function formatManilaTimestamp(date) {
   const parts = Object.fromEntries(
     manilaTimestampFormatter.formatToParts(date).map(({ type, value }) => [type, value])
@@ -524,7 +529,7 @@ let cardWatchTimer = null;
 let cardWatchInProgress = false;
 let lastUserScanId = 0;
 let lastUserAttemptId = 0;
-const validTabs = new Set(['overview', 'attendance', 'students', 'risk', 'notifications', 'settings']);
+const validTabs = new Set(['overview', 'analytics', 'attendance', 'students', 'risk', 'notifications', 'settings']);
 const studentRouteMatch = window.location.pathname.match(/^\/students\/([A-Za-z0-9_-]+)\/?$/);
 const initialStudentRef = studentRouteMatch ? studentRouteMatch[1] : null;
 const urlTab = new URLSearchParams(window.location.search).get('tab');
@@ -572,6 +577,20 @@ async function api(path, opts = {}) {
     readOnlyApiCache.set(cacheKey, { data, expiresAt: Date.now() + 30_000 });
   }
   return data;
+}
+
+async function recoveryResponse(response, action) {
+  let result;
+  try {
+    result = await response.json();
+  } catch {
+    throw new Error(
+      `Could not ${action}: the server returned an invalid response (HTTP ${response.status}). ` +
+      'This page may be using a static preview instead of the app server. Start the app with npm start and open the URL it prints.'
+    );
+  }
+  if (!response.ok) throw new Error(result.error || `Could not ${action}`);
+  return result;
 }
 
 async function download(path, filename) {
@@ -654,7 +673,7 @@ $('#openForgotPassword').onclick = () => {
   $('#recoveryLookupForm').classList.remove('hidden');
   $('#recoveryEmail').value = $('#email').value;
   $('#recoveryMsg').textContent = '';
-  $('#loginForm').classList.add('hidden');
+  $('#login').classList.add('hidden');
   $('#adminRecovery').classList.remove('hidden');
   $('#recoveryEmail').focus();
 };
@@ -663,6 +682,7 @@ $('#backToLogin').onclick = () => {
   recoveryChallenge = '';
   recoveryQuestionIds = [];
   $('#adminRecovery').classList.add('hidden');
+  $('#login').classList.remove('hidden');
   $('#loginForm').classList.remove('hidden');
   $('#recoveryLookupForm').classList.remove('hidden');
   $('#recoveryResetForm').classList.add('hidden');
@@ -682,8 +702,7 @@ $('#recoveryLookupForm').onsubmit = async (event) => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: $('#recoveryEmail').value.trim() }),
     });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || 'Could not start password recovery');
+    const result = await recoveryResponse(response, 'start password recovery');
     recoveryChallenge = result.challenge;
     recoveryQuestionIds = result.questions.map((item) => item.id);
     $('#recoveryQuestion1').textContent = result.questions[0].question;
@@ -721,8 +740,7 @@ $('#recoveryResetForm').onsubmit = async (event) => {
         new_password: $('#recoveryNewPassword').value,
       }),
     });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || 'Password reset failed');
+    await recoveryResponse(response, 'reset the admin password');
     const recoveredEmail = $('#recoveryEmail').value.trim();
     $('#backToLogin').click();
     $('#email').value = recoveredEmail;
@@ -1034,7 +1052,6 @@ function showUserScanResult(student) {
   const checkIn = student.type === 'MORNING_IN' || student.type === 'AFTERNOON_IN';
   const name = userStudentName(student) || student.name || 'Student';
   const badge = $('#userTapResult');
-  const initials = name.trim().split(/\s+/).filter(Boolean);
 
   screen.classList.add('has-scan');
   screen.classList.remove('has-error');
@@ -1042,9 +1059,6 @@ function showUserScanResult(student) {
   $('#userUnknownCard').classList.add('hidden');
   $('#userStudentDetails').classList.remove('hidden');
   $('#userStudentName').textContent = name;
-  $('#userStudentInitials').textContent = initials.length > 1
-    ? `${initials[0][0]}${initials[initials.length - 1][0]}`.toUpperCase()
-    : name.slice(0, 2).toUpperCase();
   $('#userGradeSection').textContent = `Grade ${student.grade} · Section ${student.section}`;
   $('#userStudentLrn').textContent = student.lrn ? `LRN ${formatUserLrn(student.lrn)}` : '';
   $('#userStudentLrn').classList.toggle('hidden', !student.lrn);
@@ -1174,6 +1188,12 @@ async function refreshLookups() {
     $('#stuClassFilter').value = filterValue;
   }
 
+  const analyticsClsValue = $('#analyticsClass').value;
+  $('#analyticsClass').innerHTML = '<option value="">All sections</option>' + classOptions;
+  if (classes.some((c) => `${c.grade}::${c.section}` === analyticsClsValue)) {
+    $('#analyticsClass').value = analyticsClsValue;
+  }
+
   const studentClassValue = $('#sfClass').value;
   $('#sfClass').innerHTML = '<option value="">Choose a grade and section</option>' + classOptions;
   if (classes.some((c) => `${c.grade}::${c.section}` === studentClassValue)) {
@@ -1185,6 +1205,7 @@ async function refreshLookups() {
 // ---------- tabs ----------
 const loaders = {
   overview: loadOverview,
+  analytics: loadAnalytics,
   attendance: loadAttendance,
   students: loadStudents,
   risk: loadRisk,
@@ -1204,6 +1225,7 @@ const skeletonLayouts = {
         <span class="skeleton-block skeleton-value"></span>
       </div>`).join('')}
     </div>
+    <div class="skeleton-panel">${skeletonHeading}${skeletonRows(1)}</div>
     <div class="skeleton-content-grid">
       <div class="skeleton-panel skeleton-panel-large">${skeletonHeading}${skeletonRows(5)}</div>
       <div class="skeleton-sidebar">
@@ -1211,6 +1233,8 @@ const skeletonLayouts = {
         <div class="skeleton-panel skeleton-panel-short">${skeletonHeading}${skeletonRows(1)}</div>
       </div>
     </div>`,
+  analytics: `
+    <div class="skeleton-panel skeleton-panel-large">${skeletonHeading}${skeletonRows(5)}</div>`,
   attendance: `
     <div class="skeleton-toolbar">
       <span class="skeleton-block skeleton-heading"></span>
@@ -1254,7 +1278,8 @@ const skeletonLayouts = {
     </div>`,
 };
 const tabLoadingDescriptions = {
-  overview: 'The overview is preparing today’s attendance cards, live tap feed, section totals, and scans to review.',
+  overview: 'The overview is preparing today’s attendance cards, this month’s summary, live tap feed, and scans to review.',
+  analytics: 'Analytics are preparing the monthly attendance line chart, status totals, and past months.',
   attendance: 'The attendance view is preparing the date and section filters, student rows, scan times, and attendance statuses.',
   students: 'The student roster is preparing student names, sections, card status, contact consent, and record actions.',
   risk: 'The early-warning view is preparing the month and risk filters, summary counts, and counselor review rows.',
@@ -1269,16 +1294,16 @@ function showTabSkeleton(name) {
 }
 let tabLoadId = 0;
 
-function scheduleOverviewRefresh() {
+function scheduleDashboardRefresh() {
   timer = setTimeout(async () => {
-    if (currentTab !== 'overview') return;
+    if (currentTab !== 'overview' && currentTab !== 'analytics') return;
     try {
-      await loadOverview();
+      await loaders[currentTab]();
       clearLoadError();
     } catch (error) {
       showLoadError(error);
     } finally {
-      if (currentTab === 'overview') scheduleOverviewRefresh();
+      if (currentTab === 'overview' || currentTab === 'analytics') scheduleDashboardRefresh();
     }
   }, 15000);
 }
@@ -1313,7 +1338,7 @@ function showTab(name, updateUrl = false) {
     if (loadId !== tabLoadId) return;
     $('#tabLoading').classList.add('hidden');
     $('#app > main').setAttribute('aria-busy', 'false');
-    if (name === 'overview') scheduleOverviewRefresh();
+    if (name === 'overview' || name === 'analytics') scheduleDashboardRefresh();
   });
 }
 $('#retryTabLoad').onclick = () => {
@@ -1346,6 +1371,7 @@ document.querySelectorAll('#tabs [data-tab]').forEach((button) => {
     showTab(button.dataset.tab, true);
   };
 });
+$('#openFullAnalytics').onclick = () => showTab('analytics', true);
 window.addEventListener('popstate', () => {
   const studentMatch = window.location.pathname.match(/^\/students\/([A-Za-z0-9_-]+)\/?$/);
   if (studentMatch) {
@@ -1375,10 +1401,13 @@ const badge = (cls, text) => `<span class="badge ${esc(cls)}">${esc(text ?? cls)
 
 // ---------- overview ----------
 async function loadOverview() {
-  const [today, feed, attempts] = await Promise.all([
+  const month = currentManilaMonth();
+  const [today, feed, attempts, monthlyResult] = await Promise.all([
     api('/today'),
     api('/feed?limit=4'),
     api('/scan-attempts?limit=4'),
+    api('/analytics-monthly?month=' + encodeURIComponent(month))
+      .then((data) => ({ data }), (error) => ({ error })),
   ]);
   const t = today.total;
   $('#todayLine').textContent =
@@ -1393,6 +1422,11 @@ async function loadOverview() {
   ]
     .map(([c, n, l]) => `<div class="card ${c}"><div class="n">${n}</div><div class="l">${l}</div></div>`)
     .join('');
+  if (monthlyResult.error) {
+    renderOverviewAnalyticsError(month, monthlyResult.error);
+  } else {
+    renderOverviewAnalytics(monthlyResult.data, month);
+  }
 
   $('#byClass').innerHTML =
     '<tr><th>Section</th><th class="num">On time</th><th class="num">Late</th><th class="num">Half day</th><th class="num">Not in</th><th class="num">Total</th></tr>' +
@@ -1429,6 +1463,373 @@ async function loadOverview() {
       feed.length ? 'Recent scans have not produced any rejected attempts.' : 'No card scans have been recorded yet, so there is nothing to review.'
     ));
 }
+
+const ANALYTICS_STATUS_CARDS = [
+  { key: 'present', label: 'On time', className: 'on-time' },
+  { key: 'late', label: 'Late', className: 'late' },
+  { key: 'half_day', label: 'Half day', className: 'half-day' },
+  { key: 'absent', label: 'Absent', className: 'absent' },
+];
+const pressedAnalyticsStatuses = new Set();
+
+function currentManilaMonth() {
+  const parts = Object.fromEntries(
+    manilaTimestampFormatter.formatToParts(new Date()).map(({ type, value }) => [type, value])
+  );
+  return `${parts.year}-${parts.month}`;
+}
+
+function monthLabelOf(month) {
+  return new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-US', {
+    month: 'long', year: 'numeric', timeZone: 'UTC',
+  });
+}
+
+function renderOverviewAnalytics(data, month) {
+  const totals = data.totals || {};
+  $('#overviewAnalyticsMonth').textContent =
+    `${monthLabelOf(month)} · ${data.total_school_days || 0} school days`;
+  $('#overviewAnalyticsTotals').innerHTML = ANALYTICS_STATUS_CARDS
+    .map(({ key, label, className }) =>
+      `<div class="overview-analytics-stat ${className}">
+        <span class="analytics-status-dot ${className}" aria-hidden="true"></span>
+        <span>${label}</span><strong>${totals[key] ?? 0}</strong>
+      </div>`
+    )
+    .join('');
+}
+
+function renderOverviewAnalyticsError(month, error) {
+  $('#overviewAnalyticsMonth').textContent = monthLabelOf(month);
+  $('#overviewAnalyticsTotals').innerHTML =
+    `<p class="muted" role="status">Could not load the monthly summary: ${esc(error.message)}</p>`;
+}
+
+function daysInMonthOf(month) {
+  const [year, monthNumber] = month.split('-').map(Number);
+  return new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
+}
+
+function renderAnalyticsStatusControls(totals) {
+  const filters = $('#analyticsTotals');
+  filters.innerHTML = ANALYTICS_STATUS_CARDS
+    .map(({ key, label, className }) =>
+      `<button type="button" class="analytics-status-filter ${className}"
+        data-analytics-status="${key}" aria-pressed="${pressedAnalyticsStatuses.has(key)}">
+        <span class="analytics-status-dot ${className}" aria-hidden="true"></span>
+        <span>${label}</span><strong>${totals[key] ?? 0}</strong>
+      </button>`
+    )
+    .join('');
+  const graphCard = document.querySelector('.analytics-graph-card');
+  graphCard.dataset.highlightStatus = 'none';
+  const seriesClassForStatus = {
+    present: 'on-time',
+    late: 'late',
+    half_day: 'half-day',
+    absent: 'absent',
+  };
+  const bringStatusSeriesToFront = (status) => {
+    const seriesClass = seriesClassForStatus[status];
+    if (!seriesClass) return;
+    const series = graphCard.querySelector(`.as-lines > .as-series.${seriesClass}`);
+    if (series) series.parentElement.appendChild(series);
+  };
+  filters.querySelectorAll('[data-analytics-status]').forEach((button) => {
+    const highlightStatus = () => {
+      const status = button.dataset.analyticsStatus;
+      graphCard.dataset.highlightStatus = status;
+      bringStatusSeriesToFront(status);
+    };
+    const restoreDefaultStatus = () => {
+      const focusedButton = filters.querySelector('[data-analytics-status]:focus-visible');
+      const status = focusedButton?.dataset.analyticsStatus || 'none';
+      graphCard.dataset.highlightStatus = status;
+      bringStatusSeriesToFront(status);
+    };
+    button.onpointerenter = highlightStatus;
+    button.onpointerleave = restoreDefaultStatus;
+    button.onfocus = () => {
+      if (button.matches(':focus-visible')) highlightStatus();
+    };
+    button.onblur = restoreDefaultStatus;
+    button.onclick = () => {
+      const status = button.dataset.analyticsStatus;
+      if (pressedAnalyticsStatuses.has(status)) {
+        pressedAnalyticsStatuses.delete(status);
+        button.setAttribute('aria-pressed', 'false');
+      } else {
+        pressedAnalyticsStatuses.add(status);
+        button.setAttribute('aria-pressed', 'true');
+      }
+    };
+  });
+}
+
+function renderAnalyticsStudentTable(students, totals) {
+  $('#analyticsStudentTable').innerHTML =
+    '<tr><th class="num">No.</th><th>Student</th><th>Section</th><th class="num">On time</th>' +
+    '<th class="num">Late</th><th class="num">Half day</th><th class="num">Absent</th></tr>' +
+    students
+      .map(
+        (s) =>
+          `<tr><td class="num">${s.index}</td><td>${esc(s.display_name)}</td><td>${esc(clsLabel(s))}</td>
+           <td class="num">${s.present}</td><td class="num">${s.late}</td>
+           <td class="num">${s.half_day}</td><td class="num">${s.absent}</td></tr>`
+      )
+      .join('') +
+    `<tr class="analytics-totals-row"><td class="num"></td><td colspan="2">All students (student-days)</td>
+       <td class="num">${totals.present || 0}</td><td class="num">${totals.late || 0}</td>
+       <td class="num">${totals.half_day || 0}</td><td class="num">${totals.absent || 0}</td></tr>`;
+}
+
+function renderAnalyticsMonths(months, selectedMonth) {
+  const list = $('#analyticsMonthList');
+  if (!months.length) {
+    list.innerHTML = '<p class="muted">No attendance has been saved yet, so there are no past months to open.</p>';
+    return;
+  }
+  list.innerHTML = months
+    .map((month) => {
+      const active = month === selectedMonth;
+      return `<button type="button" class="analytics-month-chip${active ? ' active' : ''}"
+        data-analytics-month="${esc(month)}"${active ? ' aria-current="true"' : ''}>${esc(monthLabelOf(month))}</button>`;
+    })
+    .join('');
+  list.querySelectorAll('[data-analytics-month]').forEach((button) => {
+    button.onclick = () => {
+      $('#analyticsMonth').value = button.dataset.analyticsMonth;
+      loadAnalytics().then(clearLoadError).catch(showLoadError);
+    };
+  });
+}
+
+async function loadAnalytics() {
+  const chart = $('#analyticsChart');
+  const monthInput = $('#analyticsMonth');
+  const clsSelect = $('#analyticsClass');
+  const thisMonth = currentManilaMonth();
+
+  const month = monthInput.value || thisMonth;
+  monthInput.value = month;
+  monthInput.max = thisMonth;
+
+  const query = new URLSearchParams({ month });
+  if (clsSelect.value) query.set('cls', clsSelect.value);
+
+  const [data, monthIndex] = await Promise.all([
+    api('/analytics-monthly?' + query),
+    api('/analytics-months'),
+  ]);
+  const savedMonths = monthIndex.months || [];
+  const months = savedMonths.includes(thisMonth) ? savedMonths : [thisMonth, ...savedMonths];
+  renderAnalyticsMonths(months, month);
+
+  const students = data.students || [];
+  const totals = data.totals || { present: 0, late: 0, half_day: 0, absent: 0 };
+  if (!students.length) {
+    $('#analyticsTotals').innerHTML = '';
+    $('#analyticsStudentTable').innerHTML = '';
+    chart.innerHTML =
+      `<div class="analytics-empty">${emptyState('No students found', 'Add students or select a different section.', 'add-student')}</div>`;
+    return;
+  }
+
+  const chartModel = {
+    monthLabel: monthLabelOf(month),
+    daysInMonth: daysInMonthOf(month),
+    totalSchoolDays: data.total_school_days || 0,
+    totals,
+    students,
+  };
+  renderAnalyticsStatusControls(totals);
+  renderAnalyticsStudentTable(students, totals);
+  renderAttendanceLineChart(chart, chartModel);
+}
+
+function renderAttendanceLineChart(container, { monthLabel, daysInMonth, students }) {
+  const dayMap = new Map(); // day number -> { present, late, half_day, absent }
+  for (const s of students) {
+    for (const { day, status } of (s.days || [])) {
+      if (!dayMap.has(day)) dayMap.set(day, { present: 0, late: 0, half_day: 0, absent: 0 });
+      const entry = dayMap.get(day);
+      if (status in entry) entry[status]++;
+    }
+  }
+
+  const schoolDays = [...dayMap.keys()].sort((a, b) => a - b);
+
+  if (!schoolDays.length) {
+    container.innerHTML = `<div class="analytics-empty">${emptyState('No school days recorded yet', 'Attendance data for this month will appear here once students tap in.', '')}</div>`;
+    return;
+  }
+
+  const W = 1080;
+  const padL = 64, padR = 58, padT = 32, padB = 90;
+  const H = 520;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const xOf = (day) => padL + ((day - 1) / Math.max(daysInMonth - 1, 1)) * plotW;
+  const yOf = (count) => padT + plotH - (count / 30) * plotH;
+  const monthAbbr = monthLabel.split(/\s+/)[0].slice(0, 3);
+
+  const xGrid = Array.from({ length: daysInMonth }, (_, index) => {
+    const day = index + 1;
+    const x = xOf(day);
+    const showLabel = day === 1 || day === daysInMonth || (day % 5 === 0 && day < daysInMonth - 2);
+    return `<g>
+      <line class="as-gridline as-gridline-vertical" x1="${x.toFixed(1)}" y1="${padT}" x2="${x.toFixed(1)}" y2="${H - padB}"/>
+      ${showLabel ? `<text class="as-day-label" x="${x.toFixed(1)}" y="${H - padB + 24}" text-anchor="middle">${esc(monthAbbr)} ${day}</text>` : ''}
+    </g>`;
+  }).join('');
+  const yGrid = [0, 10, 20, 30].map((count) => {
+    const y = yOf(count);
+    return `<g>
+      <line class="as-gridline" x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}"/>
+      <text class="as-student-label" x="${padL - 9}" y="${(y + 4).toFixed(1)}" text-anchor="end">${count}</text>
+    </g>`;
+  }).join('');
+
+  const series = [
+    { key: 'present', label: 'On time', className: 'on-time' },
+    { key: 'late', label: 'Late', className: 'late' },
+    { key: 'half_day', label: 'Half day', className: 'half-day' },
+    { key: 'absent', label: 'Absent', className: 'absent' },
+  ];
+
+  const linesInDrawOrder = series.filter(({ key }) => key !== 'present');
+  linesInDrawOrder.push(series.find(({ key }) => key === 'present'));
+  const linesSvg = linesInDrawOrder.map(({ key, label, className }) => {
+    const points = schoolDays.map((day) => {
+      const count = dayMap.get(day)[key];
+      return { day, count, x: xOf(day), y: yOf(count) };
+    });
+    const path = points.length === 1
+      ? `M ${(points[0].x - 3).toFixed(1)} ${points[0].y.toFixed(1)} L ${(points[0].x + 3).toFixed(1)} ${points[0].y.toFixed(1)}`
+      : points.map(({ x, y }, index) =>
+        `${index === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`
+      ).join(' ');
+    return `<g class="as-series ${className}">
+      <title>${label} attendance</title>
+      <path class="as-line" d="${path}"/>
+    </g>`;
+  }).join('');
+
+  const xAxisLabel = `<text class="as-axis-label" x="${(padL + plotW / 2).toFixed(1)}" y="${H - 18}" text-anchor="middle">Day of the month</text>`;
+  const yAxisLabel = `<text class="as-axis-label" x="${(-H / 2).toFixed(1)}" y="15" text-anchor="middle" transform="rotate(-90)">Number of students</text>`;
+
+  container.innerHTML = `
+    <div class="as-chart-title">${esc(monthLabel)} · ${schoolDays.length} school day${schoolDays.length !== 1 ? 's' : ''}</div>
+    <div class="as-scroll">
+      <svg class="as-svg" viewBox="0 0 ${W} ${H}" role="group"
+           aria-label="Monthly attendance line chart for ${esc(monthLabel)}. Horizontal axis: day of the month from 1 to ${daysInMonth}. Vertical axis: number of students from 0 to 30.">
+        ${xGrid}
+        ${yGrid}
+        <g class="as-lines">${linesSvg}</g>
+        ${xAxisLabel}
+        ${yAxisLabel}
+        <rect class="as-hover-hit-area" x="${padL}" y="${padT}" width="${plotW}" height="${plotH}"
+              tabindex="0" role="slider" aria-orientation="horizontal" aria-valuemin="1"
+              aria-valuemax="${daysInMonth}" aria-valuenow="${schoolDays[0]}"
+              aria-label="Inspect attendance by day. Use the arrow keys to change day."/>
+        <line class="as-hover-crosshair" x1="0" y1="${padT}" x2="0" y2="${H - padB}" visibility="hidden"/>
+        <g class="as-hover-points"></g>
+        <g class="as-hover-tooltip" visibility="hidden" aria-hidden="true"></g>
+      </svg>
+    </div>
+    `;
+
+  const svg = container.querySelector('.as-svg');
+  const hitArea = svg.querySelector('.as-hover-hit-area');
+  const crosshair = svg.querySelector('.as-hover-crosshair');
+  const hoverPoints = svg.querySelector('.as-hover-points');
+  const tooltip = svg.querySelector('.as-hover-tooltip');
+  const tooltipWidth = 190;
+
+  const hideDetails = () => {
+    crosshair.setAttribute('visibility', 'hidden');
+    hoverPoints.innerHTML = '';
+    tooltip.setAttribute('visibility', 'hidden');
+    tooltip.setAttribute('aria-hidden', 'true');
+  };
+
+  const showDetails = (day, cursorY) => {
+    const selectedDay = Math.max(1, Math.min(daysInMonth, day));
+    const x = xOf(selectedDay);
+    const values = dayMap.get(selectedDay);
+    const tooltipHeight = values ? 150 : 66;
+    const tooltipX = x > W - padR - tooltipWidth - 16
+      ? x - tooltipWidth - 12
+      : x + 12;
+    const tooltipY = Math.max(
+      padT + 8,
+      Math.min(H - padB - tooltipHeight, cursorY - tooltipHeight / 2)
+    );
+
+    hitArea.setAttribute('aria-valuenow', String(selectedDay));
+    hitArea.setAttribute('aria-valuetext', values
+      ? `${monthAbbr} ${selectedDay}: ${series.map(({ key, label }) => `${label} ${values[key]}`).join(', ')}`
+      : `${monthAbbr} ${selectedDay}: no attendance recorded`);
+    crosshair.setAttribute('x1', x.toFixed(1));
+    crosshair.setAttribute('x2', x.toFixed(1));
+    crosshair.setAttribute('visibility', 'visible');
+
+    hoverPoints.innerHTML = values
+      ? series.map(({ key, className }) => `<g class="as-series ${className}">
+          <circle class="as-dot" cx="${x.toFixed(1)}" cy="${yOf(values[key]).toFixed(1)}" r="6"/>
+        </g>`).join('')
+      : '';
+
+    const rows = values
+      ? series.map(({ key, label, className }, index) => `<g class="as-tooltip-row ${className}" transform="translate(0 ${52 + index * 24})">
+          <line class="as-tooltip-swatch" x1="12" y1="0" x2="32" y2="0"/>
+          <text class="as-tooltip-count" x="40" y="4">${values[key]}</text>
+          <text class="as-tooltip-label" x="70" y="4">${label}</text>
+        </g>`).join('')
+      : `<text class="as-tooltip-empty" x="12" y="48">No attendance recorded</text>`;
+    tooltip.innerHTML = `<rect class="as-tooltip-bg" width="${tooltipWidth}" height="${tooltipHeight}" rx="8"/>
+      <text class="as-tooltip-date" x="12" y="30">${esc(monthAbbr)} ${selectedDay}</text>${rows}`;
+    tooltip.setAttribute('transform', `translate(${tooltipX.toFixed(1)} ${tooltipY.toFixed(1)})`);
+    tooltip.setAttribute('visibility', 'visible');
+    tooltip.setAttribute('aria-hidden', 'false');
+  };
+
+  hitArea.addEventListener('pointermove', (event) => {
+    const matrix = svg.getScreenCTM();
+    if (!matrix) return;
+    const pointer = svg.createSVGPoint();
+    pointer.x = event.clientX;
+    pointer.y = event.clientY;
+    const local = pointer.matrixTransform(matrix.inverse());
+    const day = daysInMonth <= 1
+      ? 1
+      : Math.round(((local.x - padL) / plotW) * (daysInMonth - 1)) + 1;
+    showDetails(day, local.y);
+  });
+  hitArea.addEventListener('pointerleave', hideDetails);
+  hitArea.addEventListener('focus', () => showDetails(schoolDays[0], padT + 12));
+  hitArea.addEventListener('blur', hideDetails);
+  hitArea.addEventListener('keydown', (event) => {
+    const currentDay = Number(hitArea.getAttribute('aria-valuenow')) || schoolDays[0];
+    let nextDay = currentDay;
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') nextDay -= 1;
+    else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') nextDay += 1;
+    else if (event.key === 'Home') nextDay = 1;
+    else if (event.key === 'End') nextDay = daysInMonth;
+    else return;
+    event.preventDefault();
+    showDetails(nextDay, padT + 12);
+  });
+}
+
+
+// Reload analytics when month or section changes
+$('#analyticsMonth').addEventListener('change', () => {
+  if (currentTab === 'analytics') loadAnalytics().catch(showLoadError);
+});
+$('#analyticsClass').addEventListener('change', () => {
+  if (currentTab === 'analytics') loadAnalytics().catch(showLoadError);
+});
 
 function scanAttemptRows(attempts) {
   return attempts.map((attempt) =>

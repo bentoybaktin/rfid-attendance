@@ -66,6 +66,12 @@
 
   <div id="adminRecovery" class="login login-recovery hidden">
     <section class="panel login-box" aria-labelledby="recoveryTitle">
+      <button id="backToLogin" type="button" class="ghost recovery-back">
+        <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+          <path d="M12.5 4.5 7 10l5.5 5.5M7.5 10h9"></path>
+        </svg>
+        Back to sign in
+      </button>
       <h1 id="recoveryTitle">Reset admin password</h1>
       <p class="muted">Answer the recovery questions configured by the admin.</p>
       <form id="recoveryLookupForm" class="form">
@@ -89,7 +95,6 @@
         <button type="submit">Reset password</button>
       </form>
       <p id="recoveryMsg" class="err" role="status"></p>
-      <button id="backToLogin" type="button" class="ghost">Back to sign in</button>
     </section>
   </div>
 
@@ -165,7 +170,10 @@
           <article class="user-result-card">
             <div class="user-result-header">
               <div class="user-result-avatar" aria-hidden="true">
-                <span id="userStudentInitials"></span>
+                <svg class="user-avatar-icon" viewBox="0 0 24 24" fill="none" focusable="false">
+                  <circle cx="12" cy="8" r="4" />
+                  <path d="M4 21a8 8 0 0 1 16 0" />
+                </svg>
                 <span class="user-check-badge">✓</span>
               </div>
               <div class="user-student-identity">
@@ -225,6 +233,7 @@
       <button id="navBackdrop" type="button" aria-label="Dismiss navigation"></button>
       <nav id="tabs">
         <button data-tab="overview">Overview</button>
+        <button data-tab="analytics">Analytics</button>
         <button data-tab="attendance">Attendance</button>
         <button data-tab="students">Students</button>
         <button data-tab="risk">Early warning</button>
@@ -284,6 +293,17 @@
       <section id="tab-overview" class="tab">
         <p id="todayLine" class="muted"></p>
         <div class="cards" id="cards"></div>
+        <section class="panel overview-analytics-panel" aria-labelledby="overviewAnalyticsTitle">
+          <div class="row overview-analytics-header">
+            <div>
+              <h2 id="overviewAnalyticsTitle">This month at a glance</h2>
+              <p id="overviewAnalyticsMonth" class="muted"></p>
+            </div>
+            <button id="openFullAnalytics" type="button" class="small ghost">Open full analytics</button>
+          </div>
+          <div id="overviewAnalyticsTotals" class="overview-analytics-totals"
+            aria-label="Monthly attendance totals"></div>
+        </section>
         <div class="grid2">
           <div class="panel">
             <div class="row">
@@ -313,6 +333,45 @@
             </div>
           </div>
         </div>
+      </section>
+
+      <!-- Analytics -->
+      <section id="tab-analytics" class="tab hidden">
+        <section class="panel analytics-chart-panel" aria-labelledby="analyticsChartTitle">
+          <div class="row analytics-header-row">
+            <h2 id="analyticsChartTitle">Monthly attendance line chart</h2>
+            <div class="analytics-controls">
+              <label>Month <input type="month" id="analyticsMonth"></label>
+              <label>Section <select id="analyticsClass">
+                  <option value="">All sections</option>
+                </select></label>
+            </div>
+          </div>
+          <p class="muted">X axis = day of the month. Y axis = number of students (0–30). Hover the chart to see each
+            status count for a day; point markers appear only while hovering. All lines stay fully visible until you
+            hover or focus a status, which emphasizes its line and dims the others to 35%. Click a status label to
+            toggle bold text; it will not pin a line.</p>
+          <div class="analytics-graph-card" data-highlight-status="none">
+            <div id="analyticsChart" class="as-chart-container"></div>
+            <div id="analyticsTotals" class="analytics-status-controls" role="group"
+              aria-label="Highlight attendance series by status"></div>
+          </div>
+        </section>
+        <section class="panel analytics-students-panel" aria-labelledby="analyticsStudentsTitle">
+          <div class="row">
+            <h2 id="analyticsStudentsTitle">Students this month</h2>
+          </div>
+          <p class="muted">Number of days each student was on time, late, half day or absent in the selected month.</p>
+          <table id="analyticsStudentTable"></table>
+        </section>
+        <section class="panel analytics-months-panel" aria-labelledby="analyticsMonthsTitle">
+          <div class="row">
+            <h2 id="analyticsMonthsTitle">Past months</h2>
+          </div>
+          <p class="muted">Analytics reset on the first day of every month. Each earlier month keeps its own saved
+            results — choose one to open its chart and totals again.</p>
+          <div id="analyticsMonthList" class="analytics-month-list"></div>
+        </section>
       </section>
 
       <!-- Scan review overlay -->
@@ -776,6 +835,7 @@
     </div>
   </div>
 
+  <script src="/analytics-chart.js"></script>
   <script src="/app.js"></script>
 </body>
 
