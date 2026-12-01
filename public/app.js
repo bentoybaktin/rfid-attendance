@@ -1744,7 +1744,6 @@ function renderAttendanceLineChart(container, { monthLabel, daysInMonth, student
   const crosshair = svg.querySelector('.as-hover-crosshair');
   const hoverPoints = svg.querySelector('.as-hover-points');
   const tooltip = svg.querySelector('.as-hover-tooltip');
-  const tooltipWidth = 190;
 
   const hideDetails = () => {
     crosshair.setAttribute('visibility', 'hidden');
@@ -1757,6 +1756,7 @@ function renderAttendanceLineChart(container, { monthLabel, daysInMonth, student
     const selectedDay = Math.max(1, Math.min(daysInMonth, day));
     const x = xOf(selectedDay);
     const values = dayMap.get(selectedDay);
+    const tooltipWidth = values ? 190 : 230;
     const tooltipHeight = values ? 150 : 66;
     const tooltipX = x > W - padR - tooltipWidth - 16
       ? x - tooltipWidth - 12

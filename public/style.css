@@ -278,6 +278,11 @@
   --line: #d6deee;
   --brand: #1d3fbf;
   --brand-ink: #ffffff;
+  --analytics-status-on-time: #1d3fbf;
+  --analytics-status-on-time-highlight: #214ee5;
+  --analytics-status-late: #c2410c;
+  --analytics-status-half-day: #8a6400;
+  --analytics-status-absent: #007f68;
   --ok: #16a34a;
   --ok-bg: #e4f5ea;
   --warn: #b26a00;
@@ -329,6 +334,11 @@
   --line: #25324d;
   --brand: #5b9bff;
   --brand-ink: #0b1220;
+  --analytics-status-on-time: #3182f6;
+  --analytics-status-on-time-highlight: #3b9eff;
+  --analytics-status-late: #ff6b35;
+  --analytics-status-half-day: #f2b233;
+  --analytics-status-absent: #00b894;
   --ok: #4ade80;
   --ok-bg: #153423;
   --warn: #f0b35a;
@@ -3634,13 +3644,13 @@ body:has(.login:not(.hidden)) {
   border: 0;
   border-radius: 0;
   background: transparent;
-  color: #e8edf5;
+  color: var(--muted);
   font: inherit;
   font-size: 0.9rem;
 }
 
 .analytics-status-filter[aria-pressed="true"] {
-  color: #fff;
+  color: var(--ink);
   font-weight: 600;
 }
 
@@ -3653,29 +3663,29 @@ body:has(.login:not(.hidden)) {
   filter: none;
   border-color: transparent;
   background: transparent;
-  color: #fff;
+  color: var(--ink);
   opacity: 1;
   font-weight: 600;
 }
 
 .analytics-status-filter.on-time,
 .overview-analytics-stat.on-time {
-  --analytics-status-color: #3b9eff;
+  --analytics-status-color: var(--analytics-status-on-time);
 }
 
 .analytics-status-filter.late,
 .overview-analytics-stat.late {
-  --analytics-status-color: #ff6b35;
+  --analytics-status-color: var(--analytics-status-late);
 }
 
 .analytics-status-filter.half-day,
 .overview-analytics-stat.half-day {
-  --analytics-status-color: #f2b233;
+  --analytics-status-color: var(--analytics-status-half-day);
 }
 
 .analytics-status-filter.absent,
 .overview-analytics-stat.absent {
-  --analytics-status-color: #00b894;
+  --analytics-status-color: var(--analytics-status-absent);
 }
 
 .analytics-status-dot {
@@ -3689,9 +3699,9 @@ body:has(.login:not(.hidden)) {
 .analytics-graph-card {
   overflow: hidden;
   padding: 6px 12px 12px;
-  border: 1px solid #252a32;
+  border: 1px solid var(--line);
   border-radius: 10px;
-  background: #1d1d1d;
+  background: var(--panel);
 }
 
 .analytics-graph-card .as-series {
@@ -3712,12 +3722,12 @@ body:has(.login:not(.hidden)) {
 
 .as-chart-container {
   min-width: 0;
-  color: #e8edf5;
+  color: var(--ink);
 }
 
 .as-chart-title {
   margin-bottom: 10px;
-  color: #f8fafc;
+  color: var(--ink);
   font-weight: 600;
 }
 
@@ -3751,7 +3761,7 @@ body:has(.login:not(.hidden)) {
 }
 
 .as-gridline {
-  stroke: #383838;
+  stroke: var(--line);
   stroke-width: 1;
 }
 
@@ -3761,13 +3771,13 @@ body:has(.login:not(.hidden)) {
 
 .as-day-label,
 .as-student-label {
-  fill: #aeb8c7;
+  fill: var(--muted);
   font-family: inherit;
   font-size: 18px;
 }
 
 .as-axis-label {
-  fill: #aeb8c7;
+  fill: var(--muted);
   font-family: inherit;
   font-size: 20px;
   font-weight: 600;
@@ -3787,58 +3797,58 @@ body:has(.login:not(.hidden)) {
 }
 
 .as-hover-hit-area:focus-visible {
-  stroke: #aeb8c7;
+  stroke: var(--brand);
   stroke-width: 1;
 }
 
 .as-hover-crosshair {
-  stroke: #8b929b;
+  stroke: var(--muted);
   stroke-dasharray: 3 4;
   stroke-width: 1;
   pointer-events: none;
 }
 
 .as-hover-points .as-dot {
-  stroke: #1d1d1d;
+  stroke: var(--panel);
   stroke-width: 2.5;
 }
 
 .as-series.on-time .as-line {
-  stroke: #3182f6;
+  stroke: var(--analytics-status-on-time);
   stroke-width: 3.2;
 }
 
 .analytics-graph-card[data-highlight-status="present"] .as-series.on-time .as-line {
-  stroke: #3b9eff;
+  stroke: var(--analytics-status-on-time-highlight);
   stroke-width: 4;
 }
 
 .as-series.on-time .as-dot {
-  fill: #3b9eff;
+  fill: var(--analytics-status-on-time-highlight);
 }
 
 .as-series.late .as-line {
-  stroke: #ff6b35;
+  stroke: var(--analytics-status-late);
 }
 
 .as-series.late .as-dot {
-  fill: #ff6b35;
+  fill: var(--analytics-status-late);
 }
 
 .as-series.half-day .as-line {
-  stroke: #f2b233;
+  stroke: var(--analytics-status-half-day);
 }
 
 .as-series.half-day .as-dot {
-  fill: #f2b233;
+  fill: var(--analytics-status-half-day);
 }
 
 .as-series.absent .as-line {
-  stroke: #00b894;
+  stroke: var(--analytics-status-absent);
 }
 
 .as-series.absent .as-dot {
-  fill: #00b894;
+  fill: var(--analytics-status-absent);
 }
 
 .as-series.late .as-line,
@@ -3853,12 +3863,12 @@ body:has(.login:not(.hidden)) {
 }
 
 .as-tooltip-bg {
-  fill: #2b2b2b;
-  stroke: #4a4a4a;
+  fill: var(--raised);
+  stroke: var(--line);
 }
 
 .as-tooltip-date {
-  fill: #f1f1f1;
+  fill: var(--ink);
   font-family: inherit;
   font-size: 20px;
 }
@@ -3866,7 +3876,7 @@ body:has(.login:not(.hidden)) {
 .as-tooltip-count,
 .as-tooltip-label,
 .as-tooltip-empty {
-  fill: #d0d0d0;
+  fill: var(--muted);
   font-family: inherit;
   font-size: 18px;
 }
@@ -3876,19 +3886,19 @@ body:has(.login:not(.hidden)) {
 }
 
 .as-tooltip-row.on-time .as-tooltip-swatch {
-  stroke: #3b9eff;
+  stroke: var(--analytics-status-on-time-highlight);
 }
 
 .as-tooltip-row.late .as-tooltip-swatch {
-  stroke: #ff6b35;
+  stroke: var(--analytics-status-late);
 }
 
 .as-tooltip-row.half-day .as-tooltip-swatch {
-  stroke: #f2b233;
+  stroke: var(--analytics-status-half-day);
 }
 
 .as-tooltip-row.absent .as-tooltip-swatch {
-  stroke: #00b894;
+  stroke: var(--analytics-status-absent);
 }
 
 .as-legend {
