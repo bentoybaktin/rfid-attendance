@@ -1510,14 +1510,14 @@ function daysInMonthOf(month) {
   return new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
 }
 
-function renderAnalyticsStatusControls(totals) {
+function renderAnalyticsStatusControls() {
   const filters = $('#analyticsTotals');
   filters.innerHTML = ANALYTICS_STATUS_CARDS
     .map(({ key, label, className }) =>
       `<button type="button" class="analytics-status-filter ${className}"
         data-analytics-status="${key}" aria-pressed="${pressedAnalyticsStatuses.has(key)}">
         <span class="analytics-status-dot ${className}" aria-hidden="true"></span>
-        <span>${label}</span><strong>${totals[key] ?? 0}</strong>
+        <span>${label}</span>
       </button>`
     )
     .join('');
@@ -1642,7 +1642,7 @@ async function loadAnalytics() {
     totals,
     students,
   };
-  renderAnalyticsStatusControls(totals);
+  renderAnalyticsStatusControls();
   renderAnalyticsStudentTable(students, totals);
   renderAttendanceLineChart(chart, chartModel);
 }

@@ -278,11 +278,11 @@
   --line: #d6deee;
   --brand: #1d3fbf;
   --brand-ink: #ffffff;
-  --analytics-status-on-time: #1d3fbf;
-  --analytics-status-on-time-highlight: #214ee5;
-  --analytics-status-late: #c2410c;
-  --analytics-status-half-day: #8a6400;
-  --analytics-status-absent: #007f68;
+  --analytics-status-on-time: #15803d;
+  --analytics-status-on-time-highlight: #16a34a;
+  --analytics-status-late: #a16207;
+  --analytics-status-half-day: #7e22ce;
+  --analytics-status-absent: #dc2626;
   --ok: #16a34a;
   --ok-bg: #e4f5ea;
   --warn: #b26a00;
@@ -334,11 +334,11 @@
   --line: #25324d;
   --brand: #5b9bff;
   --brand-ink: #0b1220;
-  --analytics-status-on-time: #3182f6;
-  --analytics-status-on-time-highlight: #3b9eff;
-  --analytics-status-late: #ff6b35;
-  --analytics-status-half-day: #f2b233;
-  --analytics-status-absent: #00b894;
+  --analytics-status-on-time: #4ade80;
+  --analytics-status-on-time-highlight: #86efac;
+  --analytics-status-late: #facc15;
+  --analytics-status-half-day: #c084fc;
+  --analytics-status-absent: #f87171;
   --ok: #4ade80;
   --ok-bg: #153423;
   --warn: #f0b35a;
@@ -3785,6 +3785,7 @@ body:has(.login:not(.hidden)) {
 }
 
 .as-line {
+  fill: none;
   stroke-linecap: round;
   stroke-linejoin: round;
   stroke-width: 3.2;
